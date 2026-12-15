@@ -48,6 +48,7 @@ object GeminiApiKey {
     } else {
       prefs.edit().putString(PREF_KEY, joined).apply()
     }
+    ApiKeyPool.clearScope(AiProvider.GEMINI.id)
   }
 
   /**

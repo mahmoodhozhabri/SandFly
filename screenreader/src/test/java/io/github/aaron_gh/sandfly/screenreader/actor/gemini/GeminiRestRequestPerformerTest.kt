@@ -34,6 +34,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -45,6 +46,11 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class GeminiRestRequestPerformerTest {
+  @Before
+  fun setUp() {
+    ApiKeyPool.clearAll()
+  }
+
   private val postData =
     JSONObject().put("contents", "x").put("generationConfig", JSONObject().put("temperature", 0))
 
@@ -393,6 +399,101 @@ class GeminiRestRequestPerformerTest {
     shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
     assertEquals(2, queue.requests.size)
     assertEquals(2, failures.size)
+  }
+
+  @Test
+  fun rotatesToSecondKeyOn429() {
+    val queue = RecordingRequestQueue()
+    val performer = GeminiRestRequestPerformer(queue)
+    val responses = mutableListOf<GeminiResponse>()
+    val failures = mutableListOf<GeminiFailure>()
+
+    performer.performRequest(
+      listOf(url("gemini-2.5-flash")),
+      "key-1\nkey-2",
+      postData,
+      recordingCallback(responses, failures),
+    )
+
+    assertEquals(1, queue.requests.size)
+    assertEquals("key-1", queue.requests[0].headers["x-goog-api-key"])
+
+    queue.requests[0].deliverError(
+      ClientError(NetworkResponse(429, ByteArray(0), false, 0L, emptyList()))
+    )
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertEquals(2, queue.requests.size)
+    assertEquals("key-2", queue.requests[1].headers["x-goog-api-key"])
+
+    ReflectionHelpers.callInstanceMethod<Any>(
+      queue.requests[1],
+      "deliverResponse",
+      ClassParameter.from(Any::class.java, geminiSuccessJson()),
+    )
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertEquals(1, responses.size)
+    assertTrue(failures.isEmpty())
+  }
+
+  @Test
+  fun doesNotRotateOn401Or403() {
+    val queue = RecordingRequestQueue()
+    val performer = GeminiRestRequestPerformer(queue)
+    val failures = mutableListOf<GeminiFailure>()
+
+    performer.performRequest(
+      listOf(url("gemini-2.5-flash")),
+      "key-1\nkey-2",
+      postData,
+      recordingCallback(mutableListOf(), failures),
+    )
+    queue.requests[0].deliverError(
+      ClientError(NetworkResponse(401, ByteArray(0), false, 0L, emptyList()))
+    )
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertEquals(1, queue.requests.size)
+    assertEquals(1, failures.size)
+    assertEquals(401, failures.single().statusCode)
+
+    performer.performRequest(
+      listOf(url("gemini-2.5-flash")),
+      "key-1\nkey-2",
+      postData,
+      recordingCallback(mutableListOf(), failures),
+    )
+    queue.requests[1].deliverError(
+      ClientError(NetworkResponse(403, ByteArray(0), false, 0L, emptyList()))
+    )
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertEquals(2, queue.requests.size)
+    assertEquals(2, failures.size)
+    assertEquals(403, failures.last().statusCode)
+  }
+
+  @Test
+  fun cancelStopsRotationBeforeSecondKey() {
+    val queue = RecordingRequestQueue()
+    val performer = GeminiRestRequestPerformer(queue)
+    val failures = mutableListOf<GeminiFailure>()
+
+    performer.performRequest(
+      listOf(url("gemini-2.5-flash")),
+      "key-1\nkey-2",
+      postData,
+      recordingCallback(mutableListOf(), failures),
+    )
+    performer.cancelExistingRequestIfNeeded()
+    queue.requests.single().deliverError(
+      ClientError(NetworkResponse(429, ByteArray(0), false, 0L, emptyList()))
+    )
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertEquals(1, queue.requests.size)
+    assertTrue(failures.isEmpty())
   }
 
   private fun geminiSuccessJson(): JSONObject =

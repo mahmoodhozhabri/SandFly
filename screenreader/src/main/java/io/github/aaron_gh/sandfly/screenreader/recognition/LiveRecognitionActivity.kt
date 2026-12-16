@@ -717,7 +717,10 @@ class LiveRecognitionActivity : ComponentActivity() {
       AiBackend.GEMINI -> {
         status.setText(R.string.live_recognition_connecting)
         GeminiLiveSession(
-          GeminiApiKey.effectiveKey(prefs, BuildConfig.GEMINI_API_KEY),
+          io.github.aaron_gh.sandfly.screenreader.actor.gemini.ApiKeyPool.preferredKey(
+            io.github.aaron_gh.sandfly.screenreader.actor.gemini.AiProvider.GEMINI.id,
+            GeminiApiKey.effectiveKeys(prefs, BuildConfig.GEMINI_API_KEY),
+          ),
           language,
           onReady = { if (generation == token) status.setText(R.string.live_recognition_camera_on) },
           onResult = onResult,

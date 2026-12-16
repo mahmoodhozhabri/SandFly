@@ -727,12 +727,17 @@ class AiDictation(
     // SandFly Pro without a licence: the text stays as recognized.
     if (provider == AiProvider.SANDFLY_PRO && provider.apiKey(prefs).isEmpty()) return null
     if (provider == AiProvider.GEMINI) {
-      val key = GeminiApiKey.effectiveKey(prefs, BuildConfig.GEMINI_API_KEY)
+      val keys = GeminiApiKey.effectiveKeys(prefs, BuildConfig.GEMINI_API_KEY)
       var failure: IOException? = null
       // The next model is asked when one is busy or slow, as for descriptions.
       for (model in GeminiModel.chain(prefs)) {
         try {
-          return DictationRequests.askGemini(key, model, prompt, GEMINI_TIMEOUT_MS)
+          return io.github.aaron_gh.sandfly.screenreader.actor.gemini.ApiKeyPool.runWithKeys(
+            AiProvider.GEMINI.id,
+            keys,
+            model,
+            { e -> if ((e as? DictationRequests.HttpException)?.code == HTTP_TOO_MANY_REQUESTS) e.message.orEmpty() else null },
+          ) { key -> DictationRequests.askGemini(key, model, prompt, GEMINI_TIMEOUT_MS) }
         } catch (e: DictationRequests.HttpException) {
           if (e.code != HTTP_TOO_MANY_REQUESTS && e.code != HTTP_UNAVAILABLE) throw e
           failure = e
@@ -743,12 +748,14 @@ class AiDictation(
       }
       throw failure ?: IOException("No Gemini model")
     }
-    return DictationRequests.askChat(
-      AiService.chatUrl(provider.addressOf(prefs)),
-      provider.apiKey(prefs),
-      provider.model(prefs),
-      prompt,
-    )
+    val model = provider.model(prefs)
+    val address = AiService.chatUrl(provider.addressOf(prefs))
+    return io.github.aaron_gh.sandfly.screenreader.actor.gemini.ApiKeyPool.runWithKeys(
+      provider.id,
+      provider.apiKeys(prefs),
+      model,
+      { e -> if ((e as? DictationRequests.HttpException)?.code == HTTP_TOO_MANY_REQUESTS) e.message.orEmpty() else null },
+    ) { key -> DictationRequests.askChat(address, key, model, prompt) }
   }
 
   private fun correctionTimeoutMs(corrector: String): Long =

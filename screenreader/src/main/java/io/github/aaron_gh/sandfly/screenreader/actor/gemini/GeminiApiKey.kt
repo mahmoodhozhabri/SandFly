@@ -76,4 +76,9 @@ object GeminiApiKey {
   @JvmStatic
   fun effectiveKey(prefs: SharedPreferences, builtInKey: String): String =
     userKeys(prefs).firstOrNull() ?: clean(builtInKey)
+
+  /** All keys to try in order: the user's keys, or else the [builtInKey] if non-empty. */
+  @JvmStatic
+  fun effectiveKeys(prefs: SharedPreferences, builtInKey: String): List<String> =
+    userKeys(prefs).ifEmpty { listOfNotNull(clean(builtInKey).ifEmpty { null }) }
 }

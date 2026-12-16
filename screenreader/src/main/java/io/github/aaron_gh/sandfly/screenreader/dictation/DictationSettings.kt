@@ -117,7 +117,10 @@ object DictationSettings {
 
   /** The Gemini API key Rambler uses, or empty when there is none. */
   fun ramblerKey(prefs: SharedPreferences): String =
-    GeminiApiKey.effectiveKey(prefs, BuildConfig.GEMINI_API_KEY)
+    io.github.aaron_gh.sandfly.screenreader.actor.gemini.ApiKeyPool.preferredKey(
+      io.github.aaron_gh.sandfly.screenreader.actor.gemini.AiProvider.GEMINI.id,
+      GeminiApiKey.effectiveKeys(prefs, BuildConfig.GEMINI_API_KEY),
+    )
 
   /** Whether Rambler transcribes while the user speaks, so that the text is ready sooner. */
   fun ramblerLive(prefs: SharedPreferences): Boolean = prefs.getBoolean(PREF_RAMBLER_LIVE, true)

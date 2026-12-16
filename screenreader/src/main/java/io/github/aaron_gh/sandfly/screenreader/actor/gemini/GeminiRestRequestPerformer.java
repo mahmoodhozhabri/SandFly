@@ -172,7 +172,7 @@ public class GeminiRestRequestPerformer {
       loggingFailures(unloggedCallback).onFailure(GeminiFailure.other("No AI service is set up"));
       return;
     }
-    List<String> parsedKeys = GeminiApiKey.parseKeys(apiKey);
+    List<String> parsedKeys = GeminiApiKey.INSTANCE.parseKeys(apiKey);
     List<String> allKeys = parsedKeys.isEmpty() ? ImmutableList.of("") : parsedKeys;
     List<String> initialKeys =
         allKeys.get(0).isEmpty()

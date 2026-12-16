@@ -24,6 +24,7 @@ import android.os.Looper
 import android.text.InputType
 import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.core.net.toUri
 import androidx.preference.Preference
@@ -42,6 +43,14 @@ import java.util.concurrent.Executors
  * service.
  */
 class AiProviderFragment : SandFlyBaseFragment() {
+  private var activeKeyEditor: ApiKeyBoxes? = null
+  private val keyFilePicker =
+    registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      if (uri != null) {
+        activeKeyEditor?.importFromUri(uri)
+      }
+    }
+
   private val provider: AiProvider by lazy {
     AiProvider.of(arguments?.getString(ARG_PROVIDER)) ?: AiProvider.OTHER
   }
@@ -138,7 +147,13 @@ class AiProviderFragment : SandFlyBaseFragment() {
   }
 
   private fun askKey() {
-    val editor = ApiKeyBoxes.create(requireContext(), provider.apiKeys(prefs))
+    val editor =
+      ApiKeyBoxes.create(
+        requireContext(),
+        provider.apiKeys(prefs),
+        onImportFile = { keyFilePicker.launch(arrayOf("*/*")) },
+      )
+    activeKeyEditor = editor
     val dialog =
       AlertDialog.Builder(requireContext())
         .setTitle(getString(R.string.title_pref_gemini_api_key_of, getString(provider.label)))
@@ -150,6 +165,7 @@ class AiProviderFragment : SandFlyBaseFragment() {
           build()
         }
         .setNegativeButton(android.R.string.cancel, null)
+        .setOnDismissListener { activeKeyEditor = null }
     if (provider.keyUrl.isNotEmpty()) {
       dialog.setNeutralButton(R.string.gemini_api_key_get) { _, _ ->
         try {

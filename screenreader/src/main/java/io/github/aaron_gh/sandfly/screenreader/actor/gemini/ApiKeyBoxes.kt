@@ -16,27 +16,33 @@
 
 package io.github.aaron_gh.sandfly.screenreader.actor.gemini
 
+import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.View
+import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import io.github.aaron_gh.sandfly.screenreader.R
 import io.github.aaron_gh.sandfly.utils.widget.KeyboardSafeEditText
+import java.io.IOException
 
 /**
- * Dialog editor showing one labeled single-line edit box per saved API key plus one trailing empty
- * box. Typing a key into the last box appends a new empty box below; clearing an earlier box
- * removes it and its label after focus leaves that box so the boxes below move up and renumber.
- * Line breaks and invisible characters are stripped on save.
+ * Dialog editor showing a Paste keys button and one labeled single-line edit box per saved API
+ * key plus one trailing empty box. Typing a key into the last box appends a new empty box below;
+ * clearing an earlier box removes it and its label after focus leaves that box so the boxes below
+ * move up and renumber. Line breaks and invisible characters are stripped on save.
  */
 internal class ApiKeyBoxes private constructor(
   private val context: Context,
   val view: View,
   private val container: LinearLayout,
+  private val pasteButton: Button,
 ) {
   private data class Entry(val label: TextView, val box: KeyboardSafeEditText)
 
@@ -45,6 +51,87 @@ internal class ApiKeyBoxes private constructor(
 
   fun keys(): List<String> =
     entries.map { GeminiApiKey.clean(it.box.text?.toString()) }.filter { it.isNotEmpty() }.distinct()
+
+  /**
+   * Parses one or more keys separated by line breaks, commas, semicolons, or whitespace from
+   * [raw], appends any keys not already present into separate boxes, and keeps one trailing empty
+   * box. Returns the number of newly added keys.
+   */
+  internal fun pasteText(raw: String?): Int {
+    if (raw.isNullOrBlank()) {
+      announcePaste(context.getString(R.string.gemini_api_key_paste_empty))
+      return 0
+    }
+    val existing = keys().toMutableSet()
+    val toAdd =
+      raw
+        .split(PASTE_SPLIT_REGEX)
+        .map { GeminiApiKey.clean(it) }
+        .filter { it.isNotEmpty() && existing.add(it) }
+    if (toAdd.isEmpty()) {
+      announcePaste(context.getString(R.string.gemini_api_key_paste_none_new))
+      return 0
+    }
+    updating = true
+    try {
+      val last = entries.lastOrNull()
+      if (last != null && GeminiApiKey.clean(last.box.text?.toString()).isEmpty()) {
+        entries.removeAt(entries.lastIndex)
+        container.removeView(last.label)
+        container.removeView(last.box)
+      }
+      toAdd.forEach { addBox(it, focus = false) }
+      addBox("", focus = false)
+    } finally {
+      updating = false
+    }
+    announcePaste(context.resources.getQuantityString(R.plurals.gemini_api_key_pasted, toAdd.size, toAdd.size))
+    return toAdd.size
+  }
+
+  private fun pasteFromClipboard() {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    val raw = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+    pasteText(raw)
+  }
+
+  /** Reads a UTF-8 text file at [uri] and imports any keys found in it. */
+  fun importFromUri(uri: Uri) {
+    val text =
+      try {
+        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+      } catch (_: IOException) {
+        null
+      } catch (_: SecurityException) {
+        null
+      }
+    if (text == null) {
+      announcePaste(context.getString(R.string.gemini_api_key_import_failed))
+      return
+    }
+    pasteText(text)
+  }
+
+  private fun announcePaste(message: String) {
+    pasteButton.announceForAccessibility(message)
+    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+  }
+
+  /** Clears all key boxes in the dialog and leaves a single focused empty box. */
+  internal fun clearAll() {
+    updating = true
+    try {
+      entries.forEach { entry ->
+        container.removeView(entry.label)
+        container.removeView(entry.box)
+      }
+      entries.clear()
+      addBox("", focus = true)
+    } finally {
+      updating = false
+    }
+    announcePaste(context.getString(R.string.gemini_api_key_cleared))
+  }
 
   private fun populate(savedKeys: List<String>) {
     savedKeys.forEach { addBox(it, focus = false) }
@@ -117,15 +204,72 @@ internal class ApiKeyBoxes private constructor(
   }
 
   companion object {
-    fun create(context: Context, savedKeys: List<String>): ApiKeyBoxes {
+    private val PASTE_SPLIT_REGEX = Regex("[\\r\\n,;\\s]+")
+    private const val MAX_SCROLL_HEIGHT_FRACTION = 0.4f
+
+    fun create(
+      context: Context,
+      savedKeys: List<String>,
+      onImportFile: (() -> Unit)? = null,
+    ): ApiKeyBoxes {
       val padding = (24 * context.resources.displayMetrics.density).toInt()
       val container =
         LinearLayout(context).apply {
           orientation = LinearLayout.VERTICAL
           setPadding(padding, 0, padding, 0)
         }
-      val scrollView = ScrollView(context).apply { addView(container) }
-      return ApiKeyBoxes(context, scrollView, container).apply { populate(savedKeys) }
+      val pasteButton =
+        Button(context).apply {
+          setText(R.string.gemini_api_key_paste)
+          layoutParams =
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+      val clearButton =
+        Button(context).apply {
+          setText(R.string.gemini_api_key_clear)
+          layoutParams =
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+      val buttonRow =
+        LinearLayout(context).apply {
+          orientation = LinearLayout.HORIZONTAL
+          addView(pasteButton)
+          if (onImportFile != null) {
+            val importButton =
+              Button(context).apply {
+                setText(R.string.gemini_api_key_import)
+                layoutParams =
+                  LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener { onImportFile() }
+              }
+            addView(importButton)
+          }
+          addView(clearButton)
+        }
+      container.addView(buttonRow)
+      val scrollView =
+        object : ScrollView(context) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+              val maxHeight =
+                (context.resources.displayMetrics.heightPixels * MAX_SCROLL_HEIGHT_FRACTION).toInt()
+              val cappedSpec =
+                if (maxHeight > 0) {
+                  val mode = MeasureSpec.getMode(heightMeasureSpec)
+                  val size = MeasureSpec.getSize(heightMeasureSpec)
+                  val cap = if (mode == MeasureSpec.UNSPECIFIED) maxHeight else minOf(size, maxHeight)
+                  MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST)
+                } else {
+                  heightMeasureSpec
+                }
+              super.onMeasure(widthMeasureSpec, cappedSpec)
+            }
+          }
+          .apply { addView(container) }
+      return ApiKeyBoxes(context, scrollView, container, pasteButton).apply {
+        pasteButton.setOnClickListener { pasteFromClipboard() }
+        clearButton.setOnClickListener { clearAll() }
+        populate(savedKeys)
+      }
     }
   }
 }

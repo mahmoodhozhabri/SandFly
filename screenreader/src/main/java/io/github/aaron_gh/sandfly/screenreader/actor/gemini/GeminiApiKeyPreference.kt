@@ -19,6 +19,7 @@ package io.github.aaron_gh.sandfly.screenreader.actor.gemini
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
@@ -34,9 +35,23 @@ object GeminiApiKeyPreference {
   @JvmOverloads
   fun setUp(fragment: PreferenceFragmentCompat, onSaved: () -> Unit = {}) {
     val preference = fragment.findPreference<Preference>(GeminiApiKey.PREF_KEY) ?: return
+    var activeEditor: ApiKeyBoxes? = null
+    val filePicker =
+      fragment.registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+          activeEditor?.importFromUri(uri)
+        }
+      }
     updateSummary(preference)
     preference.setOnPreferenceClickListener {
-      showDialog(fragment, preference, onSaved)
+      showDialog(
+        fragment,
+        preference,
+        onSaved,
+        onEditorShown = { activeEditor = it },
+        onEditorDismissed = { activeEditor = null },
+        onImportFile = { filePicker.launch(arrayOf("*/*")) },
+      )
       true
     }
   }
@@ -60,10 +75,18 @@ object GeminiApiKeyPreference {
     }
   }
 
-  private fun showDialog(fragment: PreferenceFragmentCompat, preference: Preference, onSaved: () -> Unit) {
+  private fun showDialog(
+    fragment: PreferenceFragmentCompat,
+    preference: Preference,
+    onSaved: () -> Unit,
+    onEditorShown: (ApiKeyBoxes) -> Unit,
+    onEditorDismissed: () -> Unit,
+    onImportFile: () -> Unit,
+  ) {
     val context = fragment.requireContext()
     val prefs = SharedPreferencesUtils.getSharedPreferences(context)
-    val editor = ApiKeyBoxes.create(context, GeminiApiKey.userKeys(prefs))
+    val editor = ApiKeyBoxes.create(context, GeminiApiKey.userKeys(prefs), onImportFile = onImportFile)
+    onEditorShown(editor)
     AlertDialog.Builder(context)
       .setTitle(R.string.title_pref_gemini_api_key)
       .setMessage(R.string.gemini_api_key_dialog_message)
@@ -84,6 +107,7 @@ object GeminiApiKeyPreference {
         }
       }
       .setNegativeButton(android.R.string.cancel, null)
+      .setOnDismissListener { onEditorDismissed() }
       .show()
   }
 }

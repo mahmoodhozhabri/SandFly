@@ -16,8 +16,12 @@
 
 package io.github.aaron_gh.sandfly.screenreader.actor.gemini
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Looper
 import android.view.ViewGroup
+import android.widget.Button
 import android.widget.EditText
 import android.widget.ScrollView
 import android.widget.TextView
@@ -39,10 +43,16 @@ class ApiKeyBoxesTest {
   private fun containerOf(editor: ApiKeyBoxes): ViewGroup =
     (editor.view as ScrollView).getChildAt(0) as ViewGroup
 
+  private fun pasteButtonOf(editor: ApiKeyBoxes): Button {
+    val buttonRow = containerOf(editor).getChildAt(0) as ViewGroup
+    return buttonRow.getChildAt(0) as Button
+  }
+
   private fun labelsOf(container: ViewGroup): List<TextView> =
-    (0 until container.childCount).map { container.getChildAt(it) }.filter { it !is EditText }.map {
-      it as TextView
-    }
+    (0 until container.childCount)
+      .map { container.getChildAt(it) }
+      .filter { it is TextView && it !is EditText && it !is Button }
+      .map { it as TextView }
 
   private fun boxesOf(container: ViewGroup): List<EditText> =
     (0 until container.childCount).map { container.getChildAt(it) }.filterIsInstance<EditText>()
@@ -104,5 +114,42 @@ class ApiKeyBoxesTest {
     assertEquals(boxes[2].id, labels[2].labelFor)
     assertEquals(context.getString(R.string.gemini_api_key_hint_numbered, 3), labels[2].text.toString())
     assertEquals(listOf("key-1", "key-2"), editor.keys())
+  }
+
+  @Test
+  fun pasteButtonSplitsMultipleKeysFromClipboardIntoSeparateBoxes() {
+    val context = RuntimeEnvironment.getApplication()
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    clipboard.setPrimaryClip(ClipData.newPlainText("keys", "key-2, key-3\nkey-1; key-4"))
+
+    val editor = ApiKeyBoxes.create(context, listOf("key-1"))
+    pasteButtonOf(editor).performClick()
+
+    val container = containerOf(editor)
+    val boxes = boxesOf(container)
+    val labels = labelsOf(container)
+    assertEquals(listOf("key-1", "key-2", "key-3", "key-4"), editor.keys())
+    assertEquals(5, boxes.size)
+    assertEquals(5, labels.size)
+    assertEquals("", boxes.last().text.toString())
+    assertEquals(context.getString(R.string.gemini_api_key_hint_numbered, 5), labels.last().text.toString())
+  }
+
+  @Test
+  fun clearButtonRemovesAllKeysAndLeavesOneEmptyBox() {
+    val context = RuntimeEnvironment.getApplication()
+    val editor = ApiKeyBoxes.create(context, listOf("key-1", "key-2", "key-3"))
+    val buttonRow = containerOf(editor).getChildAt(0) as ViewGroup
+    val clearButton = buttonRow.getChildAt(buttonRow.childCount - 1) as Button
+    clearButton.performClick()
+
+    val container = containerOf(editor)
+    val boxes = boxesOf(container)
+    val labels = labelsOf(container)
+    assertEquals(emptyList<String>(), editor.keys())
+    assertEquals(1, boxes.size)
+    assertEquals(1, labels.size)
+    assertEquals("", boxes[0].text.toString())
+    assertEquals(context.getString(R.string.gemini_api_key_hint_numbered, 1), labels[0].text.toString())
   }
 }

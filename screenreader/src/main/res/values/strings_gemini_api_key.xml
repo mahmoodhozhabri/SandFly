@@ -139,4 +139,23 @@
     <string name="ai_provider_needs_address">Set the address first</string>
     <!-- First item of a service's list of models, to type a model name instead. [CHAR LIMIT=NONE] -->
     <string name="ai_provider_enter_model">Enter a model name</string>
+    <!-- Button in the API key dialog that pastes one or more keys from the clipboard. [CHAR LIMIT=30] -->
+    <string name="gemini_api_key_paste">Paste keys</string>
+    <!-- Button in the API key dialog that imports keys from a text file. [CHAR LIMIT=30] -->
+    <string name="gemini_api_key_import">Import file</string>
+    <!-- Button in the API key dialog that clears all key boxes. [CHAR LIMIT=30] -->
+    <string name="gemini_api_key_clear">Clear all</string>
+    <!-- Announced after clearing all key boxes in the dialog. [CHAR LIMIT=NONE] -->
+    <string name="gemini_api_key_cleared">All keys cleared</string>
+    <!-- Announced when reading the selected key file fails. [CHAR LIMIT=NONE] -->
+    <string name="gemini_api_key_import_failed">Could not read file</string>
+    <!-- Announced when the user taps Paste keys while the clipboard is empty. [CHAR LIMIT=NONE] -->
+    <string name="gemini_api_key_paste_empty">Clipboard is empty</string>
+    <!-- Announced when the clipboard contains no new API keys beyond what is already entered. [CHAR LIMIT=NONE] -->
+    <string name="gemini_api_key_paste_none_new">No new keys found in clipboard</string>
+    <!-- Announced after pasting one or more API keys from the clipboard. [CHAR LIMIT=NONE] -->
+    <plurals name="gemini_api_key_pasted">
+        <item quantity="one">Pasted <xliff:g id="count" example="1">%1$d</xliff:g> key</item>
+        <item quantity="other">Pasted <xliff:g id="count" example="3">%1$d</xliff:g> keys</item>
+    </plurals>
 </resources>
